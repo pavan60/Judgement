@@ -1,0 +1,21 @@
+.bid-summary ul {
+  grid-template-columns: 1fr;
+}
+
+.bid-summary li {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  font-weight: 800;
+}
+
+.bid-summary li:last-child {
+  border-bottom: 0;
+}
+
+#message {
+  display: none;
+}
+
+.status {
+  grid-template-columns: auto auto auto;
+}
