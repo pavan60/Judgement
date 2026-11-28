@@ -8,7 +8,7 @@ const value = card => ranks.indexOf(card.rank);
 const clean = value => String(value || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 28);
 const player = (game, id) => game.players.find(item => item.id === id);
 const deck = () => suits.flatMap(suit => ranks.map(rank => ({ id: randomUUID(), suit, rank }))).sort(() => Math.random() - .5);
-const handSizes = count => { const max = Math.floor(52 / count); return [...Array.from({ length: max }, (_, index) => max - index), ...Array.from({ length: max - 1 }, (_, index) => index + 2)]; };
+const handSizes = count => { const max = Math.floor(52 / count); return Array.from({ length: max }, (_, index) => max - index); };
 const next = (game, index) => (index + 1) % game.players.length;
 function respond(res, status, data) { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type' }); res.end(JSON.stringify(data)); }
 function fail(error, status = 400) { return [status, { error }]; }
