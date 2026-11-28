@@ -1,14 +1,15 @@
 const suit = { S: '♠', H: '♥', D: '♦', C: '♣' };
+const BACKEND_URL = 'https://judgement-7wsv.onrender.com';
 const state = { mode: 'create', game: null, session: localStorage.getItem('judgment-session') || crypto.randomUUID(), poller: null, latestMessage: '' };
 localStorage.setItem('judgment-session', state.session);
 const $ = id => document.getElementById(id);
-const api = () => $('backend').value.trim().replace(/\/$/, '');
+const api = () => BACKEND_URL;
 const esc = value => String(value).replace(/[&<>'"]/g, char => ({ '&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;' })[char]);
 const cardText = card => `${card.rank}${suit[card.suit]}`;
 const card = (item, extra = '') => `<button class="card ${['H','D'].includes(item.suit) ? 'red' : ''} ${extra}" data-card="${item.id}">${cardText(item)}</button>`;
 const body = extra => ({ room: $('room').value.trim(), name: $('name').value.trim(), session: state.session, ...extra });
-const backendLabel = document.createElement('label'); backendLabel.innerHTML = 'Backend URL<input id="backend" type="url" placeholder="https://your-judgment-service.onrender.com">'; $('room').parentElement.before(backendLabel);
-async function request(payload) { if (!api()) throw new Error('Enter the Render backend URL.'); const response = await fetch(`${api()}/api/room`, { method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(payload) }); const data = await response.json(); if (!response.ok) throw new Error(data.error || 'The server could not complete that request.'); state.game = data.game; render(); return data; }
+const backendLabel = document.createElement('label'); backendLabel.innerHTML = `Backend URL<input id="backend" type="url" value="${BACKEND_URL}" readonly>`; $('room').parentElement.before(backendLabel);
+async function request(payload) { const response = await fetch(`${api()}/api/room`, { method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(payload) }); const data = await response.json(); if (!response.ok) throw new Error(data.error || 'The server could not complete that request.'); state.game = data.game; render(); return data; }
 function setMode(mode) { state.mode = mode; $('createTab').classList.toggle('active', mode === 'create'); $('joinTab').classList.toggle('active', mode === 'join'); $('seats').parentElement.hidden = mode !== 'create'; $('enter').textContent = mode === 'create' ? 'Create room' : 'Join room'; }
 function activePlayer() { return state.game?.players.find(item => item.id === state.session); }
 function legal(card) { const game = state.game; const me = activePlayer(); return game.phase === 'playing' && game.turn === state.session && (!game.leadSuit || card.suit === game.leadSuit || !me.hand.some(item => item.suit === game.leadSuit)); }
