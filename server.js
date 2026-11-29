@@ -8,11 +8,11 @@ const value = card => ranks.indexOf(card.rank);
 const clean = value => String(value || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 28);
 const player = (game, id) => game.players.find(item => item.id === id);
 const deck = () => suits.flatMap(suit => ranks.map(rank => ({ id: randomUUID(), suit, rank }))).sort(() => Math.random() - .5);
-const handSizes = count => { const max = Math.floor(52 / count); return Array.from({ length: max }, (_, index) => max - index); };
+const handSizes = (count, startingCards) => Array.from({ length: startingCards }, (_, index) => startingCards - index);
 const next = (game, index) => (index + 1) % game.players.length;
 function respond(res, status, data) { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type' }); res.end(JSON.stringify(data)); }
 function fail(error, status = 400) { return [status, { error }]; }
-function active(game) { return game.phase === 'bidding' || game.phase === 'playing'; }
+function active(game) { return game.phase === 'bidding' || game.phase === 'playing' || game.phase === 'trick-result'; }
 function clearChat(game) { game.chat = []; }
 function expireRooms() { const now = Date.now(); for (const [id, game] of rooms) if (game.players.every(item => now - item.lastSeen > 90000)) rooms.delete(id); }
 function startRound(game) {
@@ -20,12 +20,39 @@ function startRound(game) {
   game.players.forEach(item => { item.hand = cards.splice(0, handSize); item.bid = null; item.tricks = 0; });
   game.trump = trumpOrder[game.round % trumpOrder.length]; game.trick = []; game.leadSuit = null; game.phase = 'bidding'; game.bidder = next(game, game.dealer); game.message = `${game.players[game.bidder].name} starts bidding.`;
 }
-function startGame(game) { game.started = true; game.rounds = handSizes(game.players.length); game.round = 0; game.dealer = 0; game.players.forEach(item => { item.score = 0; item.hand = []; item.bid = null; item.tricks = 0; }); startRound(game); }
+function startGame(game) { game.started = true; game.rounds = handSizes(game.players.length, game.startingCards); game.round = 0; game.dealer = 0; game.players.forEach(item => { item.score = 0; item.hand = []; item.bid = null; item.tricks = 0; }); startRound(game); }
 function winner(game) { const trump = game.trick.filter(entry => entry.card.suit === game.trump); const candidates = trump.length ? trump : game.trick.filter(entry => entry.card.suit === game.leadSuit); return candidates.reduce((best, entry) => value(entry.card) > value(best.card) ? entry : best).player; }
 function finishRound(game) {
   game.players.forEach(item => { const points = item.bid === item.tricks ? (item.bid === 0 ? 5 : 10 + item.bid) : 0; item.score += points; item.roundPoints = points; });
   game.history.push({ handSize: game.rounds[game.round], players: game.players.map(item => ({ id: item.id, bid: item.bid, tricks: item.tricks, points: item.roundPoints, score: item.score })) });
   game.phase = 'round-score'; game.message = 'Round scored. Review bids and tricks before continuing.';
+}
+function resolveTrick(game) {
+  if (game.phase !== 'trick-result') return;
+  game.trick = []; game.leadSuit = null;
+  if (!game.players[0].hand.length) return finishRound(game);
+  startTrick(game);
+}
+function holdCompletedTrick(game) {
+  const win = winner(game); player(game, win).tricks += 1;
+  game.turn = game.players.findIndex(item => item.id === win);
+  game.phase = 'trick-result';
+  game.message = `${player(game, win).name} won the trick. Cards remain visible for 3 seconds.`;
+  const resolution = randomUUID(); game.trickResolution = resolution;
+  setTimeout(() => { if (game.trickResolution === resolution) resolveTrick(game); }, 3000);
+}
+function startTrick(game) {
+  if (!game.players[0].hand.length) return finishRound(game);
+  game.phase = 'playing';
+  game.message = `${game.players[game.turn].name} leads the next trick.`;
+  if (game.players[0].hand.length !== 1) return;
+  for (let offset = 0; offset < game.players.length; offset += 1) {
+    const item = game.players[(game.turn + offset) % game.players.length];
+    const card = item.hand.pop();
+    game.trick.push({ player: item.id, card });
+    if (!game.leadSuit) game.leadSuit = card.suit;
+  }
+  holdCompletedTrick(game);
 }
 function advanceRound(game) { if (game.round === game.rounds.length - 1) { game.phase = 'finished'; game.message = 'Final scores are ready.'; clearChat(game); return; } game.round += 1; game.dealer = next(game, game.dealer); startRound(game); }
 function view(game, viewer) {
@@ -33,7 +60,7 @@ function view(game, viewer) {
 function request(body) {
   expireRooms(); const room = clean(body.room); const session = String(body.session || ''); const name = String(body.name || '').trim().slice(0, 18); if (!room || !session || !name) return fail('Room name, player name, and session are required.');
   let game = rooms.get(room);
-  if (body.type === 'create') { if (game) return fail('That room name is already in use.', 409); const seats = Math.max(3, Math.min(7, Number(body.seats) || 4)); game = { room, seats, host: session, players: [{ id: session, name, score: 0, hand: [], bid: null, tricks: 0, lastSeen: Date.now() }], started: false, phase: 'lobby', chat: [], history: [], message: `${name} created the room.` }; rooms.set(room, game); return [200, view(game, session)]; }
+  if (body.type === 'create') { if (game) return fail('That room name is already in use.', 409); const seats = Math.max(3, Math.min(7, Number(body.seats) || 4)); const maxCards = Math.floor(52 / seats); const startingCards = Math.max(1, Math.min(maxCards, Number(body.startingCards) || maxCards)); game = { room, seats, startingCards, host: session, players: [{ id: session, name, score: 0, hand: [], bid: null, tricks: 0, lastSeen: Date.now() }], started: false, phase: 'lobby', chat: [], history: [], message: `${name} created the room.` }; rooms.set(room, game); return [200, view(game, session)]; }
   if (!game) return fail('Room not found. It may have expired.', 404); let me = player(game, session);
   if (body.type === 'join') { if (!me) { if (game.started || game.players.length >= game.seats) return fail('This room cannot accept more players.', 409); if (game.players.some(item => item.name.toLowerCase() === name.toLowerCase())) return fail('Choose a unique player name.', 409); me = { id: session, name, score: 0, hand: [], bid: null, tricks: 0, lastSeen: Date.now() }; game.players.push(me); game.message = `${name} joined the room.`; } me.lastSeen = Date.now(); return [200, view(game, session)]; }
   if (!me) return fail('Join the room before playing.', 403); me.lastSeen = Date.now(); if (body.type === 'state') return [200, view(game, session)];
@@ -41,8 +68,8 @@ function request(body) {
   if (body.action === 'start') { if (session !== game.host || game.players.length !== game.seats) return fail('The host can start once every seat is filled.', 409); startGame(game); return [200, view(game, session)]; }
   if (!game.started || game.phase === 'finished') return fail('The game is not active.', 409);
   if (body.action === 'next-round') { if (session !== game.host || game.phase !== 'round-score') return fail('Only the host can start the next round.', 409); advanceRound(game); return [200, view(game, session)]; }
-  if (body.action === 'bid') { if (game.phase !== 'bidding' || game.players[game.bidder].id !== session) return fail('It is not your bidding turn.', 409); const bid = Number(body.bid); if (!Number.isInteger(bid) || bid < 0 || bid > game.rounds[game.round]) return fail('Choose a valid bid.'); const isDealer = game.bidder === game.dealer; const bidTotal = game.players.reduce((total, item) => total + (item.bid ?? 0), 0); if (isDealer && bidTotal + bid === game.rounds[game.round]) return fail('The dealer cannot make total bids equal the tricks this round.'); me.bid = bid; if (game.bidder === game.dealer) { game.phase = 'playing'; game.turn = next(game, game.dealer); game.message = `Bidding closed: ${game.players.map(item => `${item.name} ${item.bid}`).join(' · ')}. ${game.players[game.turn].name} leads.`; } else { game.bidder = next(game, game.bidder); game.message = `${game.players[game.bidder].name}'s bid.`; } return [200, view(game, session)]; }
-  if (body.action === 'play') { if (game.phase !== 'playing' || game.players[game.turn].id !== session) return fail('It is not your turn to play.', 409); const index = me.hand.findIndex(card => card.id === body.cardId); if (index < 0) return fail('That card is no longer in your hand.', 409); const card = me.hand[index]; if (game.leadSuit && card.suit !== game.leadSuit && me.hand.some(item => item.suit === game.leadSuit)) return fail('You must follow the led suit when possible.'); me.hand.splice(index, 1); game.trick.push({ player: session, card }); if (!game.leadSuit) game.leadSuit = card.suit; if (game.trick.length === game.players.length) { const win = winner(game); player(game, win).tricks += 1; game.turn = game.players.findIndex(item => item.id === win); game.trick = []; game.leadSuit = null; game.message = `${player(game, win).name} won the trick.`; if (!game.players[0].hand.length) finishRound(game); } else { game.turn = next(game, game.turn); game.message = `${game.players[game.turn].name}'s turn.`; } return [200, view(game, session)]; }
+  if (body.action === 'bid') { if (game.phase !== 'bidding' || game.players[game.bidder].id !== session) return fail('It is not your bidding turn.', 409); const bid = Number(body.bid); if (!Number.isInteger(bid) || bid < 0 || bid > game.rounds[game.round]) return fail('Choose a valid bid.'); const isDealer = game.bidder === game.dealer; const bidTotal = game.players.reduce((total, item) => total + (item.bid ?? 0), 0); if (isDealer && bidTotal + bid === game.rounds[game.round]) return fail('The dealer cannot make total bids equal the tricks this round.'); me.bid = bid; if (game.bidder === game.dealer) { game.turn = next(game, game.dealer); startTrick(game); } else { game.bidder = next(game, game.bidder); game.message = `${game.players[game.bidder].name}'s bid.`; } return [200, view(game, session)]; }
+  if (body.action === 'play') { if (game.phase !== 'playing' || game.players[game.turn].id !== session) return fail('It is not your turn to play.', 409); const index = me.hand.findIndex(card => card.id === body.cardId); if (index < 0) return fail('That card is no longer in your hand.', 409); const card = me.hand[index]; if (game.leadSuit && card.suit !== game.leadSuit && me.hand.some(item => item.suit === game.leadSuit)) return fail('You must follow the led suit when possible.'); me.hand.splice(index, 1); game.trick.push({ player: session, card }); if (!game.leadSuit) game.leadSuit = card.suit; if (game.trick.length === game.players.length) holdCompletedTrick(game); else { game.turn = next(game, game.turn); game.message = `${game.players[game.turn].name}'s turn.`; } return [200, view(game, session)]; }
   return fail('That action is not available now.');
 }
 http.createServer((req, res) => { if (req.method === 'OPTIONS') return respond(res, 204, {}); if (req.method === 'GET' && req.url === '/health') return respond(res, 200, { ok: true, rooms: rooms.size }); if (req.method !== 'POST' || req.url !== '/api/room') return respond(res, 404, { error: 'Not found.' }); let raw = ''; req.on('data', chunk => raw += chunk); req.on('end', () => { try { const [status, data] = request(JSON.parse(raw || '{}')); respond(res, status, data); } catch { respond(res, 500, { error: 'The server could not process that move.' }); } }); }).listen(process.env.PORT || 3000, () => console.log('Judgment server running'));
