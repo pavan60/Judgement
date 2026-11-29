@@ -76,3 +76,52 @@
   opacity: 1;
   transform: translate(-50%, 0) scale(1);
 }
+
+.poke-toast {
+  position: fixed;
+  z-index: 21;
+  top: 18px;
+  left: 50%;
+  max-width: min(92vw, 360px);
+  padding: 12px 16px;
+  border: 2px solid var(--gold);
+  border-radius: 5px;
+  background: var(--dark);
+  box-shadow: 0 8px 22px #0005;
+  color: #fff;
+  font-weight: 900;
+  opacity: 0;
+  transform: translate(-50%, -16px);
+  transition: opacity .2s ease, transform .2s ease;
+}
+
+.poke-toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.score-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.poke-player {
+  border: 1px solid var(--dark);
+  border-radius: 4px;
+  background: var(--gold);
+  color: var(--ink);
+  padding: 3px 6px;
+  font: inherit;
+  font-size: .72rem;
+  font-weight: 900;
+}
+
+.idle {
+  margin-left: 6px;
+  color: #a53d34;
+  font-size: .67rem;
+  font-style: normal;
+  font-weight: 900;
+  text-transform: uppercase;
+}
