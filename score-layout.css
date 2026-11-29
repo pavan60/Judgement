@@ -19,3 +19,27 @@
 .status {
   grid-template-columns: auto auto auto;
 }
+
+.voice-record {
+  margin-top: 10px;
+  border: 1px solid var(--dark);
+  border-radius: 4px;
+  background: var(--dark);
+  color: #fff;
+  padding: 8px 11px;
+  font-weight: 800;
+}
+
+.voice-record.recording {
+  background: #a53d34;
+  border-color: #a53d34;
+}
+
+.voice-message {
+  display: grid;
+  gap: 4px;
+}
+
+.voice-message audio {
+  width: min(100%, 320px);
+}
