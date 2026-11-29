@@ -17,7 +17,7 @@ function clearChat(game) { game.chat = []; }
 function expireRooms() { const now = Date.now(); for (const [id, game] of rooms) if (game.players.every(item => now - item.lastSeen > 90000)) rooms.delete(id); }
 function startRound(game) {
   const cards = deck(); const handSize = game.rounds[game.round];
-  game.players.forEach(item => { item.hand = cards.splice(0, handSize); item.bid = null; item.tricks = 0; });
+  game.players.forEach(item => { item.hand = cards.splice(0, handSize); item.bid = null; item.tricks = 0; item.roundWinnerCard = null; });
   game.roundWinners = []; game.trump = trumpOrder[game.round % trumpOrder.length]; game.trick = []; game.leadSuit = null; game.phase = 'bidding'; game.bidder = next(game, game.dealer); game.message = `${game.players[game.bidder].name} starts bidding.`;
 }
 function startGame(game) { game.started = true; game.rounds = handSizes(game.players.length, game.startingCards); game.round = 0; game.dealer = 0; game.players.forEach(item => { item.score = 0; item.hand = []; item.bid = null; item.tricks = 0; }); startRound(game); }
@@ -36,7 +36,7 @@ function resolveTrick(game) {
   startTrick(game);
 }
 function holdCompletedTrick(game) {
-  const win = winner(game); player(game, win).tricks += 1;
+  const win = winner(game); const winningCard = game.trick.find(entry => entry.player === win).card; const winningPlayer = player(game, win); winningPlayer.tricks += 1; winningPlayer.roundWinnerCard = winningCard;
   game.turn = game.players.findIndex(item => item.id === win);
   game.phase = 'trick-result';
   game.message = `${player(game, win).name} won the trick. Cards remain visible for 3 seconds.`;
@@ -58,7 +58,7 @@ function startTrick(game) {
 }
 function advanceRound(game) { if (game.round === game.rounds.length - 1) { game.phase = 'finished'; game.message = 'Final scores are ready.'; clearChat(game); return; } game.round += 1; game.dealer = next(game, game.dealer); startRound(game); }
 function view(game, viewer) {
-  const me = player(game, viewer); return { game: { room: game.room, seats: game.seats, host: game.host, started: game.started, phase: game.phase, round: game.round, roundCount: game.rounds?.length || 0, handSize: game.rounds?.[game.round] || 0, dealer: game.players[game.dealer]?.id, bidder: game.players[game.bidder]?.id, turn: game.turn === undefined ? null : game.players[game.turn]?.id, trump: game.trump, trick: game.trick || [], leadSuit: game.leadSuit, message: game.message, chat: game.phase === 'finished' ? [] : (game.chat || []), history: game.history || [], players: game.players.map(item => ({ id: item.id, name: item.name, score: item.score, bid: item.bid, tricks: item.tricks, roundPoints: item.roundPoints || 0, roundWinner: (game.roundWinners || []).includes(item.id), handCount: item.hand.length, hand: item.id === viewer ? item.hand : [] })) } }; }
+  const me = player(game, viewer); return { game: { room: game.room, seats: game.seats, host: game.host, started: game.started, phase: game.phase, round: game.round, roundCount: game.rounds?.length || 0, handSize: game.rounds?.[game.round] || 0, dealer: game.players[game.dealer]?.id, bidder: game.players[game.bidder]?.id, turn: game.turn === undefined ? null : game.players[game.turn]?.id, trump: game.trump, trick: game.trick || [], leadSuit: game.leadSuit, message: game.message, chat: game.phase === 'finished' ? [] : (game.chat || []), history: game.history || [], players: game.players.map(item => ({ id: item.id, name: item.name, score: item.score, bid: item.bid, tricks: item.tricks, roundPoints: item.roundPoints || 0, roundWinner: (game.roundWinners || []).includes(item.id), roundWinnerCard: item.roundWinnerCard, handCount: item.hand.length, hand: item.id === viewer ? item.hand : [] })) } }; }
 function request(body) {
   expireRooms(); const room = clean(body.room); const session = String(body.session || ''); const name = String(body.name || '').trim().slice(0, 18); if (!room || !session || !name) return fail('Room name, player name, and session are required.');
   let game = rooms.get(room);
